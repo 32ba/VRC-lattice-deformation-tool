@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using nadena.dev.ndmf;
 using Net._32Ba.LatticeDeformationTool.Editor;
 using NUnit.Framework;
 using UnityEditor;
@@ -119,6 +120,131 @@ namespace Net._32Ba.LatticeDeformationTool.Tests.Editor
                 Object.DestroyImmediate(invalidObject);
                 Object.DestroyImmediate(mesh);
             }
+        }
+
+        [Test]
+        public void AdoptRegisteredReplacementSource_WhenRegisteredCopyHasSameTopology_RebindsAndPassesValidation()
+        {
+            var root = new GameObject("Avatar Root");
+            var source = CreateQuadMesh("Source");
+            Mesh replacement = null;
+            try
+            {
+                var deformer = CreateMeshFilterDeformer(root, source, out var filter);
+                replacement = Object.Instantiate(source);
+                replacement.colors32 = null;
+
+                using (new ObjectRegistryScope(new ObjectRegistry(root.transform)))
+                {
+                    ObjectRegistry.RegisterReplacedObject(source, replacement);
+                    filter.sharedMesh = replacement;
+
+                    LogAssert.Expect(LogType.Log, new System.Text.RegularExpressions.Regex("using '.*' as the source mesh"));
+                    Assert.That(LatticeDeformerBakePass.AdoptRegisteredReplacementSource(deformer), Is.True);
+                    Assert.That(deformer.SerializedSourceMesh, Is.SameAs(replacement));
+                    Assert.That(deformer.SourceMesh, Is.SameAs(replacement));
+                    Assert.That(
+                        LatticeDeformerBakePass.ValidateAllBeforeBake(new[] { deformer }, out var firstInvalid),
+                        Is.True);
+                    Assert.That(firstInvalid, Is.Null);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(source);
+                if (replacement != null) Object.DestroyImmediate(replacement);
+            }
+        }
+
+        [Test]
+        public void AdoptRegisteredReplacementSource_WhenCopyIsNotRegistered_LeavesSourceAndValidationRejects()
+        {
+            var root = new GameObject("Avatar Root");
+            var source = CreateQuadMesh("Source");
+            Mesh replacement = null;
+            try
+            {
+                var deformer = CreateMeshFilterDeformer(root, source, out var filter);
+                replacement = Object.Instantiate(source);
+
+                using (new ObjectRegistryScope(new ObjectRegistry(root.transform)))
+                {
+                    filter.sharedMesh = replacement;
+
+                    Assert.That(LatticeDeformerBakePass.AdoptRegisteredReplacementSource(deformer), Is.False);
+                    Assert.That(deformer.SerializedSourceMesh, Is.SameAs(source));
+
+                    LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("\\[MDV003\\]"));
+                    Assert.That(
+                        LatticeDeformerBakePass.ValidateAllBeforeBake(new[] { deformer }, out var firstInvalid),
+                        Is.False);
+                    Assert.That(firstInvalid, Is.SameAs(deformer));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(source);
+                if (replacement != null) Object.DestroyImmediate(replacement);
+            }
+        }
+
+        [Test]
+        public void AdoptRegisteredReplacementSource_WhenRegisteredCopyChangesTopology_KeepsSerializedSource()
+        {
+            var root = new GameObject("Avatar Root");
+            var source = CreateQuadMesh("Source");
+            Mesh replacement = null;
+            try
+            {
+                var deformer = CreateMeshFilterDeformer(root, source, out var filter);
+                replacement = Object.Instantiate(source);
+                replacement.triangles = new[] { 0, 2, 1, 1, 2, 3 };
+
+                using (new ObjectRegistryScope(new ObjectRegistry(root.transform)))
+                {
+                    ObjectRegistry.RegisterReplacedObject(source, replacement);
+                    filter.sharedMesh = replacement;
+
+                    LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("vertex count or topology differs"));
+                    Assert.That(LatticeDeformerBakePass.AdoptRegisteredReplacementSource(deformer), Is.False);
+                    Assert.That(deformer.SerializedSourceMesh, Is.SameAs(source));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(source);
+                if (replacement != null) Object.DestroyImmediate(replacement);
+            }
+        }
+
+        private static Mesh CreateQuadMesh(string name)
+        {
+            var mesh = new Mesh { name = name };
+            mesh.vertices = new[] { Vector3.zero, Vector3.right, Vector3.up, Vector3.one };
+            mesh.triangles = new[] { 0, 1, 2, 1, 3, 2 };
+            mesh.colors32 = new[]
+            {
+                new Color32(255, 0, 0, 255), new Color32(0, 255, 0, 255),
+                new Color32(0, 0, 255, 255), new Color32(255, 255, 0, 255)
+            };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static LatticeDeformer CreateMeshFilterDeformer(GameObject root, Mesh source, out MeshFilter filter)
+        {
+            var go = new GameObject("Deformed Mesh");
+            go.transform.SetParent(root.transform, false);
+            filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = source;
+            go.AddComponent<MeshRenderer>();
+            var deformer = go.AddComponent<LatticeDeformer>();
+            deformer.Reset();
+            Assert.That(deformer.SerializedSourceMesh, Is.SameAs(source));
+            return deformer;
         }
 
         [Test]

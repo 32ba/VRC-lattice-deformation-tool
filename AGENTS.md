@@ -284,6 +284,7 @@ VRChat アバターの対称ワークフロー向けのレイヤー操作機能�
 - ビルドパイプラインは NDMF プラグインとして登録
 - 変形処理は非破壊的に行い、元メッシュは変更しない
 - ボーンウェイト再計算はビルド時に自動実行（オプション）
+- Bake pass は検証の前に、Rendererの現在のMeshが保存sourceの差し替えとしてNDMFの `ObjectRegistry` に登録され、頂点数とトポロジーが一致する場合だけ、そのMeshをsourceとして採用する（`AdoptRegisteredReplacementSource`）。VRCQuestTools の頂点カラー削除のように前段passが複製したMeshの変更をBakeで失わないため。未登録の差し替えやトポロジー違いは従来どおり MDV003 で拒否し、制御点や初期化状態は変更しない
 
 ### ボーンウェイト再計算（Weight Transfer）
 

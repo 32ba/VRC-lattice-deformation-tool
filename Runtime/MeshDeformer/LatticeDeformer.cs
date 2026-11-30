@@ -2473,6 +2473,34 @@ namespace Net._32Ba.LatticeDeformationTool
 
         private void CacheSourceMesh() => TryCacheSourceMesh(allowSourceRebind: false);
 
+        internal Mesh SerializedSourceMesh => _serializedSourceMesh;
+
+        /// <summary>
+        /// Build-time only: rebinds the source to a mesh that an earlier build step put on the
+        /// renderer in place of the serialized source (for example a copy with vertex colors
+        /// stripped). The caller must already know that <paramref name="replacement"/> stands
+        /// in for the serialized source. Vertex count and topology must match the serialized
+        /// baseline so vertex-indexed data stays valid. Authoring state such as
+        /// initialization flags and control points is left untouched.
+        /// </summary>
+        internal bool TryRebindToEquivalentSource(Mesh replacement)
+        {
+            if (replacement == null || _serializedSourceMesh == null) return false;
+            if (ReferenceEquals(replacement, _serializedSourceMesh)) return true;
+            if (_serializedSourceVertexCount != 0 && replacement.vertexCount != _serializedSourceVertexCount) return false;
+            if (_serializedSourceTopologyHash != 0 &&
+                CalculateSourceTopologyHash(replacement) != _serializedSourceTopologyHash) return false;
+
+            _serializedSourceMesh = replacement;
+            if (ReferenceEquals(_sourceMesh, replacement)) return true;
+
+            _sourceMesh = replacement;
+            InvalidateCache();
+            ReleaseRuntimeMesh();
+            EnsureAllBrushLayerDisplacementCapacity(replacement.vertexCount);
+            return true;
+        }
+
         private bool TryCacheSourceMesh(bool allowSourceRebind)
         {
             if (_readableSourceMeshOverride != null)
